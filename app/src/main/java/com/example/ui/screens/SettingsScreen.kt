@@ -23,15 +23,20 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,38 +48,55 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
 import com.example.R
+import com.example.auth.onGoogleSignInClicked
 import com.example.data.EducationLevel
 import com.example.data.ThemeMode
 import com.example.data.VillageOption
 
 @Composable
 fun SettingsScreen(
+    isCloudMode: Boolean,
     userEmail: String?,
     userDisplayName: String?,
     totalCount: Int,
+    localRecordCount: Int,
     themeMode: ThemeMode,
     isBusy: Boolean,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onClearAllRecords: () -> Unit,
+    onSyncLocalToCloud: () -> Unit,
+    onGoogleSignInSuccess: () -> Unit,
     onSignOut: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
     var confirmClearDialog by remember { mutableStateOf(false) }
+    var isSigningIn by remember { mutableStateOf(false) }
+    var signInError by remember { mutableStateOf<String?>(null) }
 
     if (confirmClearDialog) {
         AlertDialog(
             onDismissRequest = { confirmClearDialog = false },
             title = { Text("Xóa toàn bộ danh sách?") },
-            text = { Text("Hành động này sẽ xóa vĩnh viễn $totalCount hồ sơ thiếu niên nhi đồng trên đám mây. Bạn nên xuất file Excel sao lưu trước.") },
+            text = {
+                val where = if (isCloudMode) "trên đám mây" else "trên thiết bị"
+                Text("Hành động này sẽ xóa vĩnh viễn $totalCount hồ sơ thiếu niên nhi đồng $where. Bạn nên xuất file Excel sao lưu trước.")
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -107,7 +129,7 @@ fun SettingsScreen(
             )
         }
 
-        // Account Card
+        // Storage Mode / Account Card
         item {
             Card(
                 shape = RoundedCornerShape(22.dp),
@@ -115,54 +137,147 @@ fun SettingsScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Surface(
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
+                            color = if (isCloudMode) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            },
                             modifier = Modifier.size(48.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.Rounded.AccountCircle,
+                                    imageVector = if (isCloudMode) Icons.Rounded.CloudDone else Icons.Rounded.PhoneAndroid,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(30.dp),
+                                    tint = if (isCloudMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(26.dp),
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = userDisplayName?.takeIf { it.isNotBlank() } ?: "Người quản lý Bản Sấm",
+                                text = if (isCloudMode) {
+                                    userDisplayName?.takeIf { it.isNotBlank() } ?: "Đồng bộ đám mây (Google)"
+                                } else {
+                                    "Chế độ lưu trên máy (Không đăng nhập)"
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = userEmail ?: "Đã đăng nhập bằng Google",
+                                text = if (isCloudMode) {
+                                    userEmail ?: "Đang đồng bộ an toàn qua Firebase"
+                                } else {
+                                    "Dữ liệu lưu bền vững ngay trên điện thoại. Có thể xuất/nhập Excel mọi lúc."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    if (isCloudMode) {
+                        if (localRecordCount > 0) {
+                            Button(
+                                onClick = onSyncLocalToCloud,
+                                enabled = !isBusy,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("sync_local_to_cloud_button"),
+                            ) {
+                                Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Chuyển $localRecordCount hồ sơ trên máy lên đám mây")
+                            }
+                        }
 
-                    OutlinedButton(
-                        onClick = onSignOut,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("sign_out_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Logout,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.sign_out))
+                        OutlinedButton(
+                            onClick = onSignOut,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("sign_out_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Đăng xuất (dùng lưu trên máy)")
+                        }
+                    } else {
+                        if (signInError != null) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = signInError.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.padding(12.dp),
+                                )
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                signInError = null
+                                isSigningIn = true
+                                onGoogleSignInClicked(
+                                    context = context,
+                                    credentialManager = credentialManager,
+                                    scope = scope,
+                                    onAuthSuccess = {
+                                        isSigningIn = false
+                                        onGoogleSignInSuccess()
+                                    },
+                                    onAuthError = { msg ->
+                                        isSigningIn = false
+                                        signInError = "$msg (Bạn vẫn có thể dùng đầy đủ ứng dụng ở chế độ lưu trên máy.)"
+                                    },
+                                    onAuthCancelled = {
+                                        isSigningIn = false
+                                        signInError = "Đăng nhập Google đã bị hủy hoặc thiết bị chưa có tài khoản Google."
+                                    },
+                                )
+                            },
+                            enabled = !isSigningIn,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("settings_google_signin_button"),
+                        ) {
+                            if (isSigningIn) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Đang kết nối Google…")
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.AccountCircle,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Đăng nhập Google để đồng bộ đám mây")
+                            }
+                        }
                     }
                 }
             }

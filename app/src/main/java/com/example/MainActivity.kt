@@ -69,11 +69,13 @@ import com.example.auth.attemptAutoSignIn
 import com.example.auth.performSignOut
 import com.example.data.ChildRecord
 import com.example.data.ChildRepository
+import com.example.data.FirestoreChildDataSource
+import com.example.data.LocalChildDataSource
+import com.example.data.LocalDatabase
 import com.example.data.ThemeMode
 import com.example.data.ThemePreferencesRepository
 import com.example.ui.RosterViewModel
 import com.example.ui.UiState
-import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChildFormSheet
 import com.example.ui.screens.ExcelScreen
 import com.example.ui.screens.RosterScreen
@@ -165,6 +167,8 @@ private fun AppRoot(
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
+    // Attempt silent Google sign-in if the user previously authorized an account;
+    // otherwise stay seamlessly in Local No-Login Mode (Room SQLite).
     LaunchedEffect(Unit) {
         if (Firebase.auth.currentUser == null) {
             attemptAutoSignIn(
@@ -178,45 +182,50 @@ private fun AppRoot(
     }
 
     val user = currentUser
-    if (user == null) {
-        AuthScreen(
+    val sessionKey = user?.uid ?: "local_device_mode"
+
+    key(sessionKey) {
+        val viewModel: RosterViewModel = viewModel(
+            key = sessionKey,
+            factory = viewModelFactory {
+                initializer {
+                    val app = checkNotNull(this[APPLICATION_KEY]) {
+                        "APPLICATION_KEY missing from CreationExtras"
+                    }
+                    val localDao = LocalDatabase.getInstance(app).childDao()
+                    if (user != null) {
+                        val databaseId = app.getString(R.string.firestore_database_id)
+                        val db = FirebaseFirestore.getInstance(databaseId)
+                        RosterViewModel(
+                            dataSource = FirestoreChildDataSource(ChildRepository(db), user.uid),
+                            localDao = localDao,
+                        )
+                    } else {
+                        RosterViewModel(
+                            dataSource = LocalChildDataSource(localDao),
+                            localDao = localDao,
+                        )
+                    }
+                }
+            },
+        )
+        MainAppShell(
+            viewModel = viewModel,
+            userEmail = user?.email,
+            userDisplayName = user?.displayName,
             themeMode = themeMode,
             isDark = isDark,
             onToggleTheme = onToggleTheme,
-            onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+            onSelectThemeMode = onSelectThemeMode,
+            onGoogleSignInSuccess = { currentUser = Firebase.auth.currentUser },
+            onSignOut = {
+                performSignOut(
+                    credentialManager = credentialManager,
+                    scope = scope,
+                    onSignOutComplete = { currentUser = null },
+                )
+            },
         )
-    } else {
-        key(user.uid) {
-            val viewModel: RosterViewModel = viewModel(
-                key = user.uid,
-                factory = viewModelFactory {
-                    initializer {
-                        val app = checkNotNull(this[APPLICATION_KEY]) {
-                            "APPLICATION_KEY missing from CreationExtras"
-                        }
-                        val databaseId = app.getString(R.string.firestore_database_id)
-                        val db = FirebaseFirestore.getInstance(databaseId)
-                        RosterViewModel(ChildRepository(db), user.uid)
-                    }
-                },
-            )
-            MainAppShell(
-                viewModel = viewModel,
-                userEmail = user.email,
-                userDisplayName = user.displayName,
-                themeMode = themeMode,
-                isDark = isDark,
-                onToggleTheme = onToggleTheme,
-                onSelectThemeMode = onSelectThemeMode,
-                onSignOut = {
-                    performSignOut(
-                        credentialManager = credentialManager,
-                        scope = scope,
-                        onSignOutComplete = { currentUser = null },
-                    )
-                },
-            )
-        }
     }
 }
 
@@ -229,12 +238,14 @@ private fun MainAppShell(
     isDark: Boolean,
     onToggleTheme: () -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
+    onGoogleSignInSuccess: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     val rosterState by viewModel.rosterState.collectAsStateWithLifecycle()
     val filteredRecords by viewModel.filteredRecords.collectAsStateWithLifecycle()
     val filterState by viewModel.filterState.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+    val localRecordCount by viewModel.localRecordCount.collectAsStateWithLifecycle()
     val importPreview by viewModel.importPreview.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
 
@@ -389,6 +400,7 @@ private fun MainAppShell(
                                 filterState = filterState,
                                 isDark = isDark,
                                 isBusy = isBusy,
+                                isCloudMode = viewModel.isCloudMode,
                                 onToggleTheme = onToggleTheme,
                                 onQueryChange = viewModel::updateQuery,
                                 onSelectLevel = viewModel::selectLevel,
@@ -436,13 +448,17 @@ private fun MainAppShell(
                             )
 
                             AppTab.SETTINGS -> SettingsScreen(
+                                isCloudMode = viewModel.isCloudMode,
                                 userEmail = userEmail,
                                 userDisplayName = userDisplayName,
                                 totalCount = allRecords.size,
+                                localRecordCount = localRecordCount,
                                 themeMode = themeMode,
                                 isBusy = isBusy,
                                 onSelectThemeMode = onSelectThemeMode,
                                 onClearAllRecords = viewModel::clearAllRecords,
+                                onSyncLocalToCloud = viewModel::syncLocalRecordsToCloud,
+                                onGoogleSignInSuccess = onGoogleSignInSuccess,
                                 onSignOut = onSignOut,
                             )
                         }

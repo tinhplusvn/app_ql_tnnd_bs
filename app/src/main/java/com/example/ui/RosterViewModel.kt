@@ -3,9 +3,10 @@ package com.example.ui
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ChildDataSource
 import com.example.data.ChildRecord
-import com.example.data.ChildRepository
 import com.example.data.EducationLevel
+import com.example.data.LocalChildDao
 import com.example.data.friendlyFirestoreMessage
 import com.example.data.normalizeText
 import com.example.data.sampleBanSamRecords
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -44,11 +46,20 @@ data class FilterState(
 )
 
 class RosterViewModel(
-    private val repository: ChildRepository,
-    val currentUserId: String,
+    private val dataSource: ChildDataSource,
+    private val localDao: LocalChildDao? = null,
 ) : ViewModel() {
 
-    val rosterState: StateFlow<UiState<List<ChildRecord>>> = repository.observeChildren(currentUserId)
+    val isCloudMode: Boolean get() = dataSource.isCloud
+
+    val localRecordCount: StateFlow<Int> = (localDao?.observeCount() ?: flowOf(0))
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = 0,
+        )
+
+    val rosterState: StateFlow<UiState<List<ChildRecord>>> = dataSource.observeChildren()
         .map<List<ChildRecord>, UiState<List<ChildRecord>>> { UiState.Success(it) }
         .catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
@@ -149,9 +160,9 @@ class RosterViewModel(
         viewModelScope.launch {
             _isBusy.value = true
             val result = if (existingId.isNullOrBlank()) {
-                repository.addChild(currentUserId, record).map { Unit }
+                dataSource.addChild(record).map { Unit }
             } else {
-                repository.updateChild(currentUserId, existingId, record)
+                dataSource.updateChild(existingId, record)
             }
             _isBusy.value = false
             result.fold(
@@ -175,7 +186,7 @@ class RosterViewModel(
         if (record.id.isBlank()) return
         viewModelScope.launch {
             _isBusy.value = true
-            val result = repository.deleteChild(currentUserId, record.id)
+            val result = dataSource.deleteChild(record.id)
             _isBusy.value = false
             result.fold(
                 onSuccess = { _toastMessage.value = "Đã xóa ${record.fullName}." },
@@ -195,15 +206,17 @@ class RosterViewModel(
             if (replaceExisting) {
                 val currentIds = (rosterState.value as? UiState.Success)?.data?.map { it.id }.orEmpty()
                 if (currentIds.isNotEmpty()) {
-                    val delResult = repository.deleteAllChildren(currentUserId, currentIds)
+                    val delResult = dataSource.deleteAllChildren(currentIds)
                     if (delResult.isFailure) {
                         _isBusy.value = false
-                        _toastMessage.value = friendlyFirestoreMessage(delResult.exceptionOrNull() ?: Exception("Lỗi xóa dữ liệu cũ"))
+                        _toastMessage.value = friendlyFirestoreMessage(
+                            delResult.exceptionOrNull() ?: Exception("Lỗi xóa dữ liệu cũ")
+                        )
                         return@launch
                     }
                 }
             }
-            val result = repository.addChildrenBatch(currentUserId, preview.records)
+            val result = dataSource.addChildrenBatch(preview.records)
             _isBusy.value = false
             _importPreview.value = null
             result.fold(
@@ -217,10 +230,42 @@ class RosterViewModel(
         }
     }
 
+    fun syncLocalRecordsToCloud() {
+        val dao = localDao ?: return
+        if (!dataSource.isCloud) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val localRecords = dao.getAllOnce().map { it.toChildRecord() }
+                if (localRecords.isEmpty()) {
+                    _toastMessage.value = "Không có hồ sơ lưu trên máy để đồng bộ."
+                    _isBusy.value = false
+                    return@launch
+                }
+                val result = dataSource.addChildrenBatch(localRecords)
+                result.fold(
+                    onSuccess = { count ->
+                        dao.deleteAll()
+                        _toastMessage.value = "Đã đồng bộ $count hồ sơ từ máy lên đám mây."
+                    },
+                    onFailure = { err ->
+                        _toastMessage.value = friendlyFirestoreMessage(err)
+                    }
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _toastMessage.value = "Lỗi đồng bộ: ${e.localizedMessage ?: "Không xác định"}"
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
     fun loadSampleData() {
         viewModelScope.launch {
             _isBusy.value = true
-            val result = repository.addChildrenBatch(currentUserId, sampleBanSamRecords())
+            val result = dataSource.addChildrenBatch(sampleBanSamRecords())
             _isBusy.value = false
             result.fold(
                 onSuccess = { count ->
@@ -238,7 +283,7 @@ class RosterViewModel(
         if (currentIds.isEmpty()) return
         viewModelScope.launch {
             _isBusy.value = true
-            val result = repository.deleteAllChildren(currentUserId, currentIds)
+            val result = dataSource.deleteAllChildren(currentIds)
             _isBusy.value = false
             result.fold(
                 onSuccess = { count -> _toastMessage.value = "Đã xóa $count hồ sơ." },

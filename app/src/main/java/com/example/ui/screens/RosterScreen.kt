@@ -85,6 +85,7 @@ fun RosterScreen(
     filterState: FilterState,
     isDark: Boolean,
     isBusy: Boolean,
+    isCloudMode: Boolean,
     onToggleTheme: () -> Unit,
     onQueryChange: (String) -> Unit,
     onSelectLevel: (EducationLevel?) -> Unit,
@@ -117,6 +118,7 @@ fun RosterScreen(
                 filteredCount = filteredRecords.size,
                 hasActiveFilters = hasActiveFilters,
                 isDark = isDark,
+                isCloudMode = isCloudMode,
                 onToggleTheme = onToggleTheme,
                 sortMenuExpanded = sortMenuExpanded,
                 onSortButtonClick = { sortMenuExpanded = true },
@@ -396,6 +398,7 @@ private fun HeroHeaderCard(
     filteredCount: Int,
     hasActiveFilters: Boolean,
     isDark: Boolean,
+    isCloudMode: Boolean,
     onToggleTheme: () -> Unit,
     sortMenuExpanded: Boolean,
     onSortButtonClick: () -> Unit,
@@ -440,16 +443,32 @@ private fun HeroHeaderCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = Color.White.copy(alpha = 0.22f),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(
-                        text = "BẢN SẤM",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.22f),
+                    ) {
+                        Text(
+                            text = "BẢN SẤM",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.26f),
+                    ) {
+                        Text(
+                            text = if (isCloudMode) "Đám mây" else "Lưu trên máy",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.92f),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
