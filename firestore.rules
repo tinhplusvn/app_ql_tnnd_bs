@@ -1,0 +1,86 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidGender(val) {
+      return val is string && (val == 'Nam' || val == 'Nữ' || val == 'Khác');
+    }
+
+    function isValidEducationLevel(val) {
+      return val is string && (val == 'MAM_NON' || val == 'TIEU_HOC' || val == 'THCS' || val == 'THPT');
+    }
+
+    function isValidChildRecord(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+        data.dateOfBirth is string && data.dateOfBirth.size() <= 10 &&
+        isValidGender(data.gender) &&
+        data.className is string && data.className.size() <= 40 &&
+        isValidEducationLevel(data.educationLevel) &&
+        data.fatherName is string && data.fatherName.size() <= 100 &&
+        data.motherName is string && data.motherName.size() <= 100 &&
+        data.parentPhone is string && data.parentPhone.size() <= 25 &&
+        data.oldVillage is string && data.oldVillage.size() <= 80 &&
+        data.currentAddress is string && data.currentAddress.size() <= 200 &&
+        data.notes is string && data.notes.size() <= 300 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/children/{childId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(childId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(childId) &&
+        incoming().keys().hasAll([
+          'userId', 'fullName', 'dateOfBirth', 'gender', 'className',
+          'educationLevel', 'fatherName', 'motherName', 'parentPhone',
+          'oldVillage', 'currentAddress', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'fullName', 'dateOfBirth', 'gender', 'className',
+          'educationLevel', 'fatherName', 'motherName', 'parentPhone',
+          'oldVillage', 'currentAddress', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidChildRecord(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(childId) &&
+        isValidChildRecord(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'dateOfBirth', 'gender', 'className',
+          'educationLevel', 'fatherName', 'motherName', 'parentPhone',
+          'oldVillage', 'currentAddress', 'notes', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(childId);
+    }
+  }
+}
