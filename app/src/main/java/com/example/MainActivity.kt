@@ -246,6 +246,8 @@ private fun MainAppShell(
     val filterState by viewModel.filterState.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val localRecordCount by viewModel.localRecordCount.collectAsStateWithLifecycle()
+    val parsedWorkbook by viewModel.parsedWorkbook.collectAsStateWithLifecycle()
+    val mappingConfig by viewModel.mappingConfig.collectAsStateWithLifecycle()
     val importPreview by viewModel.importPreview.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
 
@@ -439,9 +441,13 @@ private fun MainAppShell(
                             AppTab.EXCEL -> ExcelScreen(
                                 allRecords = allRecords,
                                 filteredRecords = filteredRecords,
+                                parsedWorkbook = parsedWorkbook,
+                                mappingConfig = mappingConfig,
                                 importPreview = importPreview,
                                 isBusy = isBusy,
-                                onSetImportPreview = viewModel::setImportPreview,
+                                onSetParsedWorkbook = viewModel::setParsedWorkbook,
+                                onUpdateMappingConfig = viewModel::updateMappingConfig,
+                                onClearImport = viewModel::clearImportSession,
                                 onConfirmImport = viewModel::confirmImport,
                                 onLoadSampleData = viewModel::loadSampleData,
                                 onMessage = viewModel::showMessage,

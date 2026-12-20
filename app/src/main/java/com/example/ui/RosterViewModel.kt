@@ -10,7 +10,10 @@ import com.example.data.LocalChildDao
 import com.example.data.friendlyFirestoreMessage
 import com.example.data.normalizeText
 import com.example.data.sampleBanSamRecords
+import com.example.excel.ExcelImporter
+import com.example.excel.ImportMappingConfig
 import com.example.excel.ImportPreview
+import com.example.excel.ParsedWorkbook
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -118,8 +121,23 @@ class RosterViewModel(
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
 
-    private val _importPreview = MutableStateFlow<ImportPreview?>(null)
-    val importPreview: StateFlow<ImportPreview?> = _importPreview.asStateFlow()
+    private val _parsedWorkbook = MutableStateFlow<ParsedWorkbook?>(null)
+    val parsedWorkbook: StateFlow<ParsedWorkbook?> = _parsedWorkbook.asStateFlow()
+
+    private val _mappingConfig = MutableStateFlow<ImportMappingConfig?>(null)
+    val mappingConfig: StateFlow<ImportMappingConfig?> = _mappingConfig.asStateFlow()
+
+    val importPreview: StateFlow<ImportPreview?> = combine(
+        _parsedWorkbook,
+        _mappingConfig,
+    ) { workbook, config ->
+        if (workbook == null || config == null) null
+        else ExcelImporter.buildPreview(workbook, config)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = null,
+    )
 
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
@@ -152,8 +170,18 @@ class RosterViewModel(
         _toastMessage.value = null
     }
 
-    fun setImportPreview(preview: ImportPreview?) {
-        _importPreview.value = preview
+    fun setParsedWorkbook(workbook: ParsedWorkbook?) {
+        _parsedWorkbook.value = workbook
+        _mappingConfig.value = workbook?.let { ExcelImporter.suggestMappingConfig(it, 0) }
+    }
+
+    fun updateMappingConfig(config: ImportMappingConfig) {
+        _mappingConfig.value = config
+    }
+
+    fun clearImportSession() {
+        _parsedWorkbook.value = null
+        _mappingConfig.value = null
     }
 
     fun saveChild(existingId: String?, record: ChildRecord, onDone: (Boolean) -> Unit) {
@@ -196,9 +224,11 @@ class RosterViewModel(
     }
 
     fun confirmImport(replaceExisting: Boolean) {
-        val preview = _importPreview.value ?: return
+        val workbook = _parsedWorkbook.value ?: return
+        val config = _mappingConfig.value ?: return
+        val preview = ExcelImporter.buildPreview(workbook, config)
         if (preview.records.isEmpty()) {
-            _importPreview.value = null
+            _toastMessage.value = preview.errorMessage ?: "Không có hồ sơ hợp lệ để nhập."
             return
         }
         viewModelScope.launch {
@@ -218,7 +248,7 @@ class RosterViewModel(
             }
             val result = dataSource.addChildrenBatch(preview.records)
             _isBusy.value = false
-            _importPreview.value = null
+            clearImportSession()
             result.fold(
                 onSuccess = { count ->
                     _toastMessage.value = "Đã nhập thành công $count hồ sơ từ file ${preview.fileFormat}."

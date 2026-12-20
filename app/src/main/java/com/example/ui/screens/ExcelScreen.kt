@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -21,8 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
@@ -34,9 +35,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -52,14 +51,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.example.R
 import com.example.data.ChildRecord
 import com.example.excel.ExcelImporter
+import com.example.excel.ImportMappingConfig
 import com.example.excel.ImportPreview
+import com.example.excel.ParsedWorkbook
 import com.example.excel.XlsxWriter
+import com.example.ui.components.ExcelMappingCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -72,9 +73,13 @@ import java.util.Locale
 fun ExcelScreen(
     allRecords: List<ChildRecord>,
     filteredRecords: List<ChildRecord>,
+    parsedWorkbook: ParsedWorkbook?,
+    mappingConfig: ImportMappingConfig?,
     importPreview: ImportPreview?,
     isBusy: Boolean,
-    onSetImportPreview: (ImportPreview?) -> Unit,
+    onSetParsedWorkbook: (ParsedWorkbook?) -> Unit,
+    onUpdateMappingConfig: (ImportMappingConfig) -> Unit,
+    onClearImport: () -> Unit,
     onConfirmImport: (replaceExisting: Boolean) -> Unit,
     onLoadSampleData: () -> Unit,
     onMessage: (String) -> Unit,
@@ -142,16 +147,16 @@ fun ExcelScreen(
         scope.launch {
             isWorkingLocally = true
             try {
-                val preview = withContext(Dispatchers.IO) {
-                    val fileName = uri.lastPathSegment
+                val workbook = withContext(Dispatchers.IO) {
+                    val fileName = resolveDisplayName(context, uri)
                     context.contentResolver.openInputStream(uri)?.use { input ->
-                        ExcelImporter.parseStream(input, fileName)
-                    } ?: ImportPreview(emptyList(), 0, -1, "Lỗi", "Không thể mở file đã chọn.")
+                        ExcelImporter.parseWorkbook(input, fileName)
+                    } ?: ParsedWorkbook(fileName, "Lỗi", emptyList(), "Không thể mở file đã chọn.")
                 }
-                if (preview.errorMessage != null && preview.records.isEmpty()) {
-                    onMessage(preview.errorMessage)
+                if (workbook.sheets.isEmpty()) {
+                    onMessage(workbook.errorMessage ?: "Không đọc được dữ liệu từ file đã chọn.")
                 } else {
-                    onSetImportPreview(preview)
+                    onSetParsedWorkbook(workbook)
                 }
             } catch (e: Exception) {
                 onMessage("Lỗi đọc file: ${e.localizedMessage ?: "Không xác định"}")
@@ -181,107 +186,19 @@ fun ExcelScreen(
             }
         }
 
-        // Import Preview Dialog Card when a file has been parsed
-        if (importPreview != null) {
+        // Interactive Column Mapping & Live Preview when a file is loaded
+        if (parsedWorkbook != null && mappingConfig != null && importPreview != null) {
             item {
-                Card(
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)),
-                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Sẵn sàng nhập ${importPreview.records.size} hồ sơ",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                            IconButton(onClick = { onSetImportPreview(null) }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Hủy xem trước")
-                            }
-                        }
-
-                        Text(
-                            text = "Định dạng: ${importPreview.fileFormat} • Đã bỏ qua ${importPreview.skippedRows} dòng trống/tiêu đề • Tuổi, khối học & thôn sẽ tự động chuẩn hóa.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                        importPreview.records.take(5).forEachIndexed { idx, rec ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "${idx + 1}. ${rec.fullName}",
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = "${rec.levelEnum.shortName} • Lớp ${rec.className.ifBlank { "—" }} • ${rec.oldVillage}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Text(
-                                    text = rec.ageDisplay,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                        if (importPreview.records.size > 5) {
-                            Text(
-                                text = "… và ${importPreview.records.size - 5} hồ sơ khác",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-
-                        Button(
-                            onClick = { onConfirmImport(false) },
-                            enabled = !isBusy,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("confirm_import_append_button"),
-                        ) {
-                            Text("Thêm nối tiếp (${importPreview.records.size} em)")
-                        }
-                        OutlinedButton(
-                            onClick = { onConfirmImport(true) },
-                            enabled = !isBusy,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("confirm_import_replace_button"),
-                        ) {
-                            Text("Thay thế toàn bộ danh sách hiện tại")
-                        }
-                    }
-                }
+                ExcelMappingCard(
+                    workbook = parsedWorkbook,
+                    config = mappingConfig,
+                    preview = importPreview,
+                    isBusy = isBusy,
+                    onConfigChange = onUpdateMappingConfig,
+                    onCancel = onClearImport,
+                    onConfirmAppend = { onConfirmImport(false) },
+                    onConfirmReplace = { onConfirmImport(true) },
+                )
             }
         }
 
@@ -442,7 +359,7 @@ fun ExcelScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "Tự nhận diện cột tên, ngày sinh, bố/mẹ, SĐT, thôn, lớp & khối",
+                                text = "Hỗ trợ mọi mẫu bảng/cột: tự chọn trang tính, dòng tiêu đề & ghép cột thủ công",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -451,15 +368,7 @@ fun ExcelScreen(
 
                     Button(
                         onClick = {
-                            importLauncher.launch(
-                                arrayOf(
-                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                    "text/csv",
-                                    "text/comma-separated-values",
-                                    "application/octet-stream",
-                                    "*/*",
-                                )
-                            )
+                            importLauncher.launch(arrayOf("*/*"))
                         },
                         enabled = !isWorkingLocally && !isBusy,
                         shape = RoundedCornerShape(14.dp),
@@ -526,12 +435,12 @@ fun ExcelScreen(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "Các cột chuẩn trong file Excel mẫu",
+                            text = "Nhập được mọi mẫu file Excel / CSV",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "STT • Họ và tên • Ngày sinh • Tuổi • Giới tính • Khối học • Lớp • Tên bố • Tên mẹ • SĐT phụ huynh • Địa chỉ cũ (Thôn) • Địa chỉ hiện tại • Ghi chú.\nLưu ý: Nếu dùng file .xls cũ, hãy lưu lại thành .xlsx trước khi nhập.",
+                            text = "Không cần trùng đúng thứ tự cột mẫu: sau khi chọn file, bạn có thể chọn đúng trang tính (Sheet), dòng tiêu đề, bật gộp 2 dòng tiêu đề nếu file có ô gộp, và tự ghép từng cột vào ứng dụng.\nCác cột phụ không ghép (nếu bật tùy chọn) sẽ tự động giữ lại trong mục Ghi chú để không mất thông tin.\nLưu ý: Nếu dùng file .xls cũ, hãy lưu lại thành .xlsx trước khi nhập.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -539,5 +448,21 @@ fun ExcelScreen(
                 }
             }
         }
+    }
+}
+
+private fun resolveDisplayName(context: Context, uri: Uri): String {
+    return try {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) cursor.getString(idx) else null
+                } else null
+            }?.takeIf { it.isNotBlank() }
+            ?: uri.lastPathSegment?.substringAfterLast('/')
+            ?: "file_nhap"
+    } catch (_: Exception) {
+        uri.lastPathSegment?.substringAfterLast('/') ?: "file_nhap"
     }
 }
