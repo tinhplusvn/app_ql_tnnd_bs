@@ -429,6 +429,17 @@ fun SettingsScreen(
                 }
             }
         }
+        item {
+            Text(
+                text = "Quản lý dữ liệu thiếu niên nhi đồng Bản Sấm (QL TNND Bản Sấm)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+            )
+        }
     }
 }
 

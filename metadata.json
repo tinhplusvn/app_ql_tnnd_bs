@@ -1,6 +1,6 @@
 {
-  "name": "Bản Sấm",
-  "description": "Ứng dụng quản lý danh sách thiếu niên nhi đồng Bản Sấm với tự động tính tuổi chia khối, địa chỉ thôn bản, nhập xuất Excel và giao diện sáng tối.",
+  "name": "QL TNND Bản Sấm",
+  "description": "Quản lý dữ liệu thiếu niên nhi đồng Bản Sấm (QL TNND Bản Sấm) — tự động tính tuổi chia khối, địa chỉ thôn bản, nhập xuất Excel mọi mẫu và giao diện sáng tối.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

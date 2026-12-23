@@ -1,11 +1,11 @@
 <resources>
-    <string name="app_name">Bản Sấm</string>
-    <string name="app_subtitle">Quản lý Thiếu niên &amp; Nhi đồng</string>
+    <string name="app_name">QL TNND Bản Sấm</string>
+    <string name="app_subtitle">Quản lý dữ liệu thiếu niên nhi đồng Bản Sấm</string>
     <string name="nav_roster">Danh sách</string>
     <string name="nav_stats">Thống kê</string>
     <string name="nav_excel">Excel</string>
     <string name="nav_settings">Cài đặt</string>
-    <string name="sign_in_title">Thiếu niên Nhi đồng Bản Sấm</string>
+    <string name="sign_in_title">Quản lý dữ liệu thiếu niên nhi đồng Bản Sấm</string>
     <string name="sign_in_subtitle">Đăng nhập bằng Google để lưu trữ, đồng bộ an toàn danh sách thiếu niên nhi đồng trên đám mây.</string>
     <string name="sign_in_google">Đăng nhập bằng Google</string>
     <string name="sign_out">Đăng xuất</string>

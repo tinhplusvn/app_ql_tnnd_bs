@@ -409,7 +409,7 @@ private fun HeroHeaderCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(136.dp)
+            .height(156.dp)
             .clip(RoundedCornerShape(24.dp)),
     ) {
         Image(
@@ -516,9 +516,10 @@ private fun HeroHeaderCard(
 
             Column {
                 Text(
-                    text = "Thiếu niên & Nhi đồng",
-                    style = MaterialTheme.typography.headlineSmall,
+                    text = "Quản lý dữ liệu thiếu niên nhi đồng",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = Color.White,
+                    maxLines = 2,
                 )
                 Text(
                     text = if (hasActiveFilters) {
