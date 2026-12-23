@@ -22,14 +22,12 @@ import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TableChart
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -76,6 +74,7 @@ import com.example.data.ThemeMode
 import com.example.data.ThemePreferencesRepository
 import com.example.ui.RosterViewModel
 import com.example.ui.UiState
+import com.example.ui.components.QuickActionFlyout
 import com.example.ui.screens.ChildFormSheet
 import com.example.ui.screens.ExcelScreen
 import com.example.ui.screens.RosterScreen
@@ -252,6 +251,7 @@ private fun MainAppShell(
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(AppTab.ROSTER) }
+    var quickSearchExpanded by remember { mutableStateOf(false) }
     var showFormSheet by remember { mutableStateOf(false) }
     var editingRecord by remember { mutableStateOf<ChildRecord?>(null) }
     var deletingRecord by remember { mutableStateOf<ChildRecord?>(null) }
@@ -264,8 +264,16 @@ private fun MainAppShell(
         viewModel.consumeMessage()
     }
 
-    // Back handler returns secondary tabs to Roster tab
-    if (currentTab != AppTab.ROSTER) {
+    LaunchedEffect(currentTab) {
+        if (currentTab != AppTab.ROSTER) {
+            quickSearchExpanded = false
+        }
+    }
+
+    // Back handler collapses quick search first, otherwise returns secondary tabs to Roster tab
+    if (quickSearchExpanded) {
+        BackHandler { quickSearchExpanded = false }
+    } else if (currentTab != AppTab.ROSTER) {
         BackHandler { currentTab = AppTab.ROSTER }
     }
 
@@ -322,16 +330,20 @@ private fun MainAppShell(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             floatingActionButton = {
                 if (currentTab == AppTab.ROSTER) {
-                    ExtendedFloatingActionButton(
-                        onClick = {
+                    QuickActionFlyout(
+                        query = filterState.query,
+                        resultCount = filteredRecords.size,
+                        hasQuery = filterState.query.isNotBlank(),
+                        searchExpanded = quickSearchExpanded,
+                        isDark = isDark,
+                        onSearchExpandedChange = { quickSearchExpanded = it },
+                        onQueryChange = viewModel::updateQuery,
+                        onToggleTheme = onToggleTheme,
+                        onAddClick = {
+                            quickSearchExpanded = false
                             editingRecord = null
                             showFormSheet = true
                         },
-                        icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                        text = { Text(stringResource(R.string.add_child)) },
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.testTag("fab_add_child"),
                     )
                 }
             },
